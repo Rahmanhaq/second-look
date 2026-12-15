@@ -61,7 +61,12 @@ body {
 
 /* ---------- Bottom bar ---------- */
 #bottombar { height: 66px; display: flex; flex-direction: column; gap: 4px; }
-#found-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 34px; }
+#found-row { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+#found-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1; }
+#pips { display: flex; gap: 5px; flex: none; }
+.pip { width: 17px; height: 17px; border-radius: 50%; border: 2.5px solid #8a74c0;
+  background: rgba(23,16,46,.9); }
+.pip.on { background: #7fc98a; border-color: #d8f3dc; box-shadow: 0 0 8px rgba(127,201,138,.8); }
 .found-chip {
   background: rgba(23,16,46,.92); border: 1.5px solid #7fc98a; color: #d8f3dc;
   border-radius: 999px; font-size: 15.5px; font-weight: 700; padding: 4px 13px;
@@ -89,12 +94,12 @@ body {
 #overlay-card {
   width: 1060px; max-height: 688px; overflow: hidden;
   background: linear-gradient(#2e2352, #201740); border: 3px solid #d9c491; border-radius: 18px;
-  box-shadow: 0 24px 60px rgba(0,0,0,.65); padding: 26px 34px; text-align: center;
+  box-shadow: 0 24px 60px rgba(0,0,0,.65); padding: 18px 30px; text-align: center;
 }
 #overlay-card.narrow { width: 680px; }
 .ov-kicker { font-size: 16px; letter-spacing: 5px; color: #b7a8d8; font-weight: 900; }
-.ov-title { font-size: 46px; font-weight: 900; color: #ffd678; letter-spacing: 2px; line-height: 1.08; }
-.ov-sub { font-size: 19px; font-style: italic; color: #cdbfe8; margin-top: 6px; }
+.ov-title { font-size: 40px; font-weight: 900; color: #ffd678; letter-spacing: 2px; line-height: 1.08; }
+.ov-sub { font-size: 17.5px; font-style: italic; color: #cdbfe8; margin-top: 6px; }
 .ov-stars { font-size: 58px; letter-spacing: 10px; color: #ffd678; text-shadow: 0 3px 0 rgba(0,0,0,.4); }
 .ov-stars .dim { color: #55497a; }
 .ov-stats { display: flex; gap: 12px; justify-content: center; margin: 16px 0 6px; flex-wrap: wrap; }
@@ -114,24 +119,27 @@ body {
 .big-btn:hover { filter: brightness(1.08); }
 .big-btn.ghost { background: linear-gradient(#5d4a8a, #43306b); color: #fff3d6; border-color: #8a74c0; }
 
-.album-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; margin-top: 18px; }
+.album-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-top: 10px; }
 .plate-card {
   background: rgba(23,16,46,.92); border: 2px solid #6e5a9e; border-radius: 14px;
-  padding: 12px 10px 10px; cursor: pointer; text-align: center; color: #f3e9d2;
+  padding: 7px 8px 7px; cursor: pointer; text-align: center; color: #f3e9d2;
   font-family: Georgia, serif; transition: transform .12s, border-color .12s;
 }
 .plate-card:hover:not(:disabled) { transform: translateY(-3px); border-color: #ffd678; }
-.plate-card:disabled { opacity: .42; cursor: default; }
+.plate-card:disabled { opacity: .55; cursor: default; }
+.plate-thumb { display: block; width: 100%; height: 37px; object-fit: cover; object-position: 50% 54%;
+  border-radius: 8px; border: 1.5px solid rgba(217,196,145,.65); margin-bottom: 5px; }
+.plate-card.locked .plate-thumb { filter: brightness(.45) saturate(.4); }
 .plate-num { font-size: 13px; letter-spacing: 3px; color: #b7a8d8; font-weight: 900; }
-.plate-name { font-size: 19.5px; font-weight: 900; color: #fff3d6; line-height: 1.15; min-height: 45px;
+.plate-name { font-size: 17.5px; font-weight: 900; color: #fff3d6; line-height: 1.12; min-height: 20px;
   display: flex; align-items: center; justify-content: center; }
-.plate-meta { font-size: 14.5px; color: #cdbfe8; }
-.plate-stars { font-size: 19px; color: #ffd678; letter-spacing: 3px; }
+.plate-meta { font-size: 13.5px; color: #cdbfe8; white-space: nowrap; }
+.plate-stars { font-size: 15px; color: #ffd678; letter-spacing: 2px; }
 .plate-stars .dim { color: #55497a; }
-.mode-row { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+.mode-row { display: flex; gap: 12px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
 .mode-btn {
   background: rgba(23,16,46,.92); border: 2px solid #8a74c0; color: #fff3d6; border-radius: 14px;
-  font: 900 17px Georgia, serif; padding: 10px 20px; cursor: pointer;
+  font: 900 17px Georgia, serif; padding: 7px 20px; cursor: pointer;
 }
 .mode-btn small { display: block; font-weight: 400; font-style: italic; font-size: 13.5px; color: #b7a8d8; }
 .mode-btn:hover { border-color: #ffd678; }

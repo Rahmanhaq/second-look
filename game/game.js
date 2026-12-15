@@ -1,10 +1,10 @@
 // SECOND LOOK: The Night Watchman's Album — game logic.
-// Twelve plates, seven kinds of difference, a chalk marker for every find.
+// Sixteen plates, 125 differences in seven kinds, a numbered chalk marker for every find.
 // Modes: Album (progression + stars), Time Attack, Daily Plate, Zen.
 'use strict';
 
 const $ = id => document.getElementById(id);
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI'];
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot'); // deterministic staging for screenshots
 
@@ -50,18 +50,25 @@ function prerenderPlates() {
   paintPlate(plateCanvas.right.getContext('2d'), state.scene, mutatedObjects(state.scene));
 }
 
-function drawMarker(g, x, y, r, color, alpha) {
+function drawMarker(g, x, y, r, color, alpha, num) {
   g.save(); g.globalAlpha = alpha === undefined ? 1 : alpha;
   g.strokeStyle = 'rgba(23,16,46,0.85)'; g.lineWidth = 7;
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
   g.strokeStyle = color; g.lineWidth = 4;
   g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
   g.fillStyle = color;
-  g.beginPath(); g.arc(x + r * 0.72, y - r * 0.72, 11, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = '#17102e'; g.lineWidth = 3; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(x + r * 0.72 - 5, y - r * 0.72);
-  g.lineTo(x + r * 0.72 - 1.5, y - r * 0.72 + 4);
-  g.lineTo(x + r * 0.72 + 5.5, y - r * 0.72 - 4.5); g.stroke();
+  g.beginPath(); g.arc(x + r * 0.72, y - r * 0.72, 13, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#17102e'; g.lineWidth = 2.5; g.stroke();
+  if (num) { // numbered finds: the watchman counts them off in order
+    g.fillStyle = '#17102e'; g.font = '900 15px Georgia, serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(String(num), x + r * 0.72, y - r * 0.72 + 1);
+  } else {
+    g.strokeStyle = '#17102e'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x + r * 0.72 - 5, y - r * 0.72);
+    g.lineTo(x + r * 0.72 - 1.5, y - r * 0.72 + 4);
+    g.lineTo(x + r * 0.72 + 5.5, y - r * 0.72 - 4.5); g.stroke();
+  }
   g.restore();
 }
 
@@ -75,7 +82,7 @@ function drawPanel(side, now) {
     if (!state.found.has(d.id)) continue;
     const pts = diffPoints(state.scene, d);
     const p = side === 'right' && pts.length > 1 ? pts[1] : pts[0];
-    drawMarker(g, p.x, p.y, diffRadius(state.scene, d) * 0.92, '#7fc98a');
+    drawMarker(g, p.x, p.y, diffRadius(state.scene, d) * 0.92, '#7fc98a', 1, state.foundOrder.indexOf(d) + 1);
   }
   // hint ring pulses around one unfound difference
   if (state.hintDiff && now < state.hintUntil) {
@@ -122,7 +129,9 @@ function refreshHud() {
   $('timer-pill').textContent = state.mode === 'zen' ? '⏱ ∞ zen' : '⏱ ' + fmtTime(state.timeLeft);
   $('timer-pill').classList.toggle('danger', state.mode !== 'zen' && state.timeLeft <= 20 && state.playing);
   $('score-pill').textContent = 'SCORE ' + state.score;
-  $('streak-pill').textContent = 'STREAK ×' + state.streak;
+  $('streak-pill').textContent = (state.streak >= 3 ? '🔥 STREAK ×' : 'STREAK ×') + state.streak;
+  $('pips').innerHTML = state.scene.diffs.map(d =>
+    `<span class="pip${state.found.has(d.id) ? ' on' : ''}"></span>`).join('');
   $('hint-btn').textContent = `🔦 Hint · ${state.hintsLeft}`;
   $('hint-btn').disabled = state.hintsLeft <= 0 || !state.playing;
   $('lens-btn').classList.toggle('on', state.lens);
@@ -232,29 +241,47 @@ function showOverlay(html, narrow) {
 function hideOverlay() { $('overlay').classList.add('hidden'); }
 
 function totalStars() { return Object.values(progress.stars).reduce((a, b) => a + b, 0); }
+function totalDiffs() { return SCENES.reduce((a, sc) => a + sc.diffs.length, 0); }
+function watchmanRank() {
+  const st = totalStars(), max = SCENES.length * 3;
+  if (st >= max) return 'Grand Watchman';
+  if (st >= max * 0.75) return 'Master of the Second Look';
+  if (st >= max * 0.5) return 'Senior Watchman';
+  if (st >= max * 0.3) return 'Watchman';
+  if (st >= 6) return 'Lantern Bearer';
+  return 'Apprentice';
+}
 function showAlbum() {
   state.playing = false;
   const cards = SCENES.map((sc, i) => {
     const locked = i + 1 > progress.unlocked;
     const st = progress.stars[i] || 0;
-    return `<button class="plate-card" ${locked ? 'disabled' : ''} onclick="startPlate(${i},'album')">
+    return `<button class="plate-card${locked ? ' locked' : ''}" ${locked ? 'disabled' : ''} onclick="startPlate(${i},'album')">
+      <canvas class="plate-thumb" width="300" height="235" data-plate="${i}"></canvas>
       <div class="plate-num">PLATE ${ROMAN[i]}</div>
       <div class="plate-name">${locked ? '🔒 Sealed plate' : sc.name}</div>
-      <div class="plate-meta">${sc.diffs.length} differences · ${fmtTime(sc.time)}</div>
-      <div class="plate-stars">${'★'.repeat(st)}<span class="dim">${'★'.repeat(3 - st)}</span></div>
+      <div class="plate-meta">${sc.diffs.length} differences · ${fmtTime(sc.time)} · <span class="plate-stars">${'★'.repeat(st)}<span class="dim">${'★'.repeat(3 - st)}</span></span></div>
     </button>`;
   }).join('');
   showOverlay(`
     <div class="ov-kicker">THE NIGHT WATCHMAN'S ALBUM</div>
     <div class="ov-title">SECOND LOOK</div>
-    <div class="ov-sub">Twelve plates, each painted twice — one copy lies. Find every difference before the lantern dies.
-      &nbsp;★ ${totalStars()} / ${SCENES.length * 3}</div>
+    <div class="ov-sub">Sixteen plates, each painted twice — one copy lies. ${totalDiffs()} differences to find before the lantern dies.
+      &nbsp;★ ${totalStars()} / ${SCENES.length * 3} · Rank: <b>${watchmanRank()}</b></div>
     <div class="album-grid">${cards}</div>
     <div class="mode-row">
-      <button class="mode-btn" onclick="startAttack()">⚡ Time Attack<small>all 12 plates · 75s each</small></button>
+      <button class="mode-btn" onclick="startAttack()">⚡ Time Attack<small>all ${SCENES.length} plates · 75s each</small></button>
       <button class="mode-btn" onclick="startDaily()">🌙 Daily Plate<small>today's plate, same for everyone</small></button>
       <button class="mode-btn" onclick="startPlate(${Math.min(progress.unlocked - 1, SCENES.length - 1)},'zen')">🍵 Zen<small>no timer, just looking</small></button>
     </div>`);
+  // paint a real miniature of every plate into its album card
+  document.querySelectorAll('.plate-thumb').forEach(cv => {
+    const sc = SCENES[Number(cv.dataset.plate)];
+    const g = cv.getContext('2d');
+    g.save(); g.scale(cv.width / PW, cv.height / PH);
+    paintPlate(g, sc, sc.objects);
+    g.restore();
+  });
 }
 function startAttack() {
   const order = SCENES.map((_, i) => i);
@@ -372,7 +399,7 @@ function loop(now) {
 /* ---------------- deterministic screenshot staging ---------------- */
 function stageShot(name) {
   if (name === 'album') {
-    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1 }, unlocked: 9, best: {} };
+    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1 }, unlocked: 13, best: {} };
     state.plate = 4; state.scene = SCENES[4]; state.found = new Set(); state.foundOrder = [];
     state.score = 1250; state.timeLeft = 107; prerenderPlates(); refreshHud(); showAlbum();
     return;
