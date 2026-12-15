@@ -818,12 +818,51 @@ function drawObject(g, o) {
   g.restore();
 }
 
-// Paint one plate: sky gradient, distant silhouettes, ground band, then objects
-// in painter order. `objects` is the (possibly mutated) list for this side.
+// Deterministic local rng for backdrop decor: the same on both panels, so
+// decor deepens the plate without ever becoming an unregistered difference.
+function decorRng(seed) {
+  let a = seed >>> 0;
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// Paint one plate: sky gradient, layered backdrop (city silhouette with lit
+// windows outdoors, wallpaper + picture frames indoors), hills, ground band
+// with a lantern sheen, then objects in painter order, fireflies, vignette.
+// `objects` is the (possibly mutated) list for this side.
 function paintPlate(g, scene, objects) {
   const grad = g.createLinearGradient(0, 0, 0, PH);
   grad.addColorStop(0, scene.sky[0]); grad.addColorStop(0.72, scene.sky[1]); grad.addColorStop(1, scene.sky[1]);
   g.fillStyle = grad; g.fillRect(0, 0, PW, PH);
+  const seed = [...scene.name].reduce((a, c) => a + c.charCodeAt(0) * 31, 7);
+  const rnd = decorRng(seed);
+  if (scene.wall) { // interior: damask wallpaper dots + gilt picture frames
+    g.fillStyle = 'rgba(255,240,210,0.07)';
+    for (let y = 26; y < scene.groundY - 14; y += 34)
+      for (let x = 18 + ((y / 34) % 2) * 17; x < PW - 8; x += 34) { circ(g, x, y, 3.2); g.fill(); }
+    for (const [fx, fy, fw, fh] of [[26, 40, 74, 96], [500, 196, 76, 92], [36, 196, 62, 78]]) {
+      g.fillStyle = 'rgba(20,14,38,0.35)'; rr(g, fx, fy, fw, fh, 6); g.fill();
+      g.strokeStyle = 'rgba(217,196,145,0.5)'; g.lineWidth = 3; rr(g, fx, fy, fw, fh, 6); g.stroke();
+      g.strokeStyle = 'rgba(217,196,145,0.28)'; g.lineWidth = 1.6;
+      rr(g, fx + 7, fy + 7, fw - 14, fh - 14, 4); g.stroke();
+    }
+  } else { // exterior: distant rooftops, chimneys and lit windows behind the hills
+    let bx = -12;
+    while (bx < PW + 10) {
+      const bw = 44 + rnd() * 56, bh = 52 + rnd() * 96, by = scene.groundY - bh;
+      g.fillStyle = 'rgba(16,12,36,0.42)';
+      g.fillRect(bx, by, bw, bh);
+      tri(g, bx - 3, by, bx + bw + 3, by, bx + bw / 2, by - 16 - rnd() * 20); g.fill();
+      if (rnd() > 0.45) g.fillRect(bx + bw * 0.68, by - 26, 9, 26);
+      for (let wy = by + 14; wy < scene.groundY - 16; wy += 21)
+        for (let wx = bx + 8; wx < bx + bw - 10; wx += 17)
+          if (rnd() > 0.52) {
+            g.fillStyle = rnd() > 0.3 ? 'rgba(255,214,140,0.75)' : 'rgba(168,200,232,0.65)';
+            g.fillRect(wx, wy, 6.5, 8.5);
+          }
+      bx += bw + 4 + rnd() * 14;
+    }
+  }
   if (scene.hills) {
     g.fillStyle = scene.hills;
     g.beginPath(); g.moveTo(0, scene.groundY);
@@ -838,7 +877,22 @@ function paintPlate(g, scene, objects) {
     g.fillStyle = 'rgba(24,16,38,0.22)'; g.fillRect(0, scene.groundY - 6, PW, 6);
     g.fillStyle = 'rgba(255,240,210,0.10)'; g.fillRect(0, 44, PW, 3);
   }
+  // lantern sheen pooling on the ground band
+  for (let i = 0; i < 7; i++) {
+    const sx = rnd() * PW, sy = scene.groundY + 12 + rnd() * (PH - scene.groundY - 26);
+    const sheen = g.createRadialGradient(sx, sy, 2, sx, sy, 44 + rnd() * 40);
+    sheen.addColorStop(0, 'rgba(255,214,140,0.16)'); sheen.addColorStop(1, 'rgba(255,214,140,0)');
+    g.fillStyle = sheen;
+    g.beginPath(); g.ellipse(sx, sy, 70, 15, 0, 0, Math.PI * 2); g.fill();
+  }
   for (const o of objects) drawObject(g, o);
+  // fireflies drifting over the plate — identical on both sides
+  for (let i = 0; i < 26; i++) {
+    const fx = 14 + rnd() * (PW - 28), fy = 60 + rnd() * (PH - 120), fr = 1.4 + rnd() * 2.2;
+    const glow = g.createRadialGradient(fx, fy, 0.5, fx, fy, fr * 4.5);
+    glow.addColorStop(0, 'rgba(255,240,190,0.85)'); glow.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = glow; circ(g, fx, fy, fr * 4.5); g.fill();
+  }
   // soft vignette so plates read as album photographs
   const v = g.createRadialGradient(PW / 2, PH / 2, PH * 0.42, PW / 2, PH / 2, PH * 0.95);
   v.addColorStop(0, 'rgba(10,6,20,0)'); v.addColorStop(1, 'rgba(10,6,20,0.30)');
