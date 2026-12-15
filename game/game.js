@@ -1,10 +1,11 @@
 // SECOND LOOK: The Night Watchman's Album — game logic.
-// Sixteen plates, 125 differences in seven kinds, a numbered chalk marker for every find.
-// Modes: Album (progression + stars), Time Attack, Daily Plate, Zen.
+// Twenty plates, 166 differences in seven kinds, a numbered chalk marker for every find.
+// Modes: Album (progression, stars, badges), Time Attack, Sudden Death,
+// Duo pass-and-play, Daily Plate, Zen.
 'use strict';
 
 const $ = id => document.getElementById(id);
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot'); // deterministic staging for screenshots
 
@@ -13,7 +14,8 @@ const state = {
   score: 0, streak: 0, bestStreak: 0, wrong: 0, hintsLeft: 3, hintsUsed: 0,
   timeLeft: 180, playing: false, paused: false, over: false,
   hintDiff: null, hintUntil: 0, wrongMark: null, lens: false, lensPos: null,
-  attackQueue: [], attackTotal: 0, startedAt: 0, elapsed: 0,
+  attackQueue: [], attackTotal: 0, startedAt: 0, elapsed: 0, bursts: [],
+  duoScores: [0, 0], duoTurn: 0, suddenCleared: 0,
 };
 let progress = { stars: {}, unlocked: 1, best: {} };
 try { progress = Object.assign(progress, JSON.parse(localStorage.getItem('second-look') || '{}')); } catch (e) { /* fresh album */ }
@@ -84,6 +86,22 @@ function drawPanel(side, now) {
     const p = side === 'right' && pts.length > 1 ? pts[1] : pts[0];
     drawMarker(g, p.x, p.y, diffRadius(state.scene, d) * 0.92, '#7fc98a', 1, state.foundOrder.indexOf(d) + 1);
   }
+  // burst ring where the last difference was found
+  for (const b of state.bursts) {
+    const t = SHOT ? 0.45 : (now - b.start) / 650;
+    if (t < 0 || t > 1) continue;
+    g.save(); g.globalAlpha = 1 - t;
+    g.strokeStyle = '#ffd678'; g.lineWidth = 5 - t * 3;
+    g.beginPath(); g.arc(b.x, b.y, 18 + t * 62, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#7fc98a'; g.lineWidth = 3;
+    g.beginPath(); g.arc(b.x, b.y, 10 + t * 42, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff3d6';
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + t * 0.7, rr2 = 24 + t * 58;
+      g.beginPath(); g.arc(b.x + Math.cos(a) * rr2, b.y + Math.sin(a) * rr2, 3.4 - t * 1.6, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
   // hint ring pulses around one unfound difference
   if (state.hintDiff && now < state.hintUntil) {
     const pts = diffPoints(state.scene, state.hintDiff);
@@ -124,12 +142,20 @@ function fmtTime(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) +
 function refreshHud() {
   const total = state.scene.diffs.length, found = state.found.size;
   $('counter').textContent = `FOUND ${found}/${total} · ${total - found} REMAIN`;
-  $('plate-label').textContent = `Plate ${ROMAN[state.plate]} · ${state.scene.name}`;
+  $('plate-label').textContent = `Plate ${ROMAN[state.plate]} of XX · ${state.scene.name}`;
   $('plate-label').title = state.scene.sub;
   $('timer-pill').textContent = state.mode === 'zen' ? '⏱ ∞ zen' : '⏱ ' + fmtTime(state.timeLeft);
   $('timer-pill').classList.toggle('danger', state.mode !== 'zen' && state.timeLeft <= 20 && state.playing);
-  $('score-pill').textContent = 'SCORE ' + state.score;
-  $('streak-pill').textContent = (state.streak >= 3 ? '🔥 STREAK ×' : 'STREAK ×') + state.streak;
+  if (state.mode === 'duo') {
+    $('score-pill').textContent = `P1 ${state.duoScores[0]} · P2 ${state.duoScores[1]}`;
+    $('streak-pill').textContent = '▶ PLAYER ' + (state.duoTurn + 1);
+  } else if (state.mode === 'sudden') {
+    $('score-pill').textContent = 'SCORE ' + state.score;
+    $('streak-pill').textContent = `☠ ${state.suddenCleared} cleared`;
+  } else {
+    $('score-pill').textContent = 'SCORE ' + state.score;
+    $('streak-pill').textContent = (state.streak >= 3 ? '🔥 STREAK ×' : 'STREAK ×') + state.streak;
+  }
   $('pips').innerHTML = state.scene.diffs.map(d =>
     `<span class="pip${state.found.has(d.id) ? ' on' : ''}"></span>`).join('');
   $('hint-btn').textContent = `🔦 Hint · ${state.hintsLeft}`;
@@ -156,10 +182,11 @@ function startPlate(plate, mode) {
   state.found = new Set(); state.foundOrder = [];
   state.streak = 0; state.bestStreak = 0; state.wrong = 0;
   state.hintsLeft = 3; state.hintsUsed = 0;
-  state.timeLeft = state.mode === 'attack' ? 75 : state.scene.time;
+  state.timeLeft = state.mode === 'attack' ? 75 : state.mode === 'sudden' ? 60 : state.scene.time;
+  state.bursts = [];
   state.playing = true; state.paused = false; state.over = false;
   state.hintDiff = null; state.wrongMark = null; state.elapsed = 0;
-  if (mode && mode !== 'attack') state.score = 0;
+  if (mode && mode !== 'attack' && mode !== 'sudden') state.score = 0;
   prerenderPlates(); hideOverlay(); refreshHud(); drawPanels(performance.now());
 }
 
@@ -183,6 +210,35 @@ function plateWon() {
     saveProgress();
   }
   sfx.win(); refreshHud();
+  if (state.mode === 'duo') {
+    const [a, b] = state.duoScores;
+    const verdict = a === b ? 'A dead heat — the watchman declares a draw'
+      : `Player ${a > b ? 1 : 2} takes the plate`;
+    showOverlay(`<div class="ov-kicker">DUO · PLATE ${ROMAN[state.plate]} COMPLETE</div>
+      <div class="ov-title">${verdict}</div>
+      <div class="ov-stats"><div class="ov-stat"><b>${a}</b>player 1</div>
+      <div class="ov-stat"><b>${b}</b>player 2</div>
+      <div class="ov-stat"><b>${fmtTime(state.elapsed)}</b>time</div></div>
+      <ul class="ov-list">${state.scene.diffs.map(d => `<li>${d.label}</li>`).join('')}</ul>
+      <div class="ov-btns"><button class="big-btn" onclick="startDuo()">↻ Rematch, next plate</button>
+      <button class="big-btn ghost" onclick="showAlbum()">📖 Album</button></div>`, true);
+    return;
+  }
+  if (state.mode === 'sudden') {
+    state.suddenCleared++;
+    if (state.attackQueue.length) {
+      const next = state.attackQueue.shift();
+      toast(`☠ Survived! ${state.suddenCleared} cleared, ${state.attackQueue.length + 1} to go…`, true);
+      setTimeout(() => startPlate(next, 'sudden'), 900);
+      return;
+    }
+    showOverlay(`<div class="ov-kicker">SUDDEN DEATH CONQUERED</div>
+      <div class="ov-title">All twenty plates, not one wrong click</div>
+      <div class="ov-stats"><div class="ov-stat"><b>${state.score}</b>total score</div>
+      <div class="ov-stat"><b>${state.suddenCleared}</b>plates cleared</div></div>
+      <div class="ov-btns"><button class="big-btn" onclick="showAlbum()">📖 Back to the album</button></div>`, true);
+    return;
+  }
   if (state.mode === 'attack') {
     state.attackTotal += state.score;
     if (state.attackQueue.length) {
@@ -218,8 +274,22 @@ function plateWon() {
     </div>`, true);
 }
 
-function plateLost() {
+function plateLost(reason) {
   state.playing = false; state.over = true; sfx.lose(); refreshHud();
+  if (state.mode === 'sudden') {
+    const missedS = state.scene.diffs.filter(d => !state.found.has(d.id));
+    showOverlay(`
+      <div class="ov-kicker">☠ SUDDEN DEATH</div>
+      <div class="ov-title">${reason === 'wrong' ? 'One wrong click ends the watch' : 'The lantern went out'}</div>
+      <div class="ov-sub">Plate ${ROMAN[state.plate]} · ${state.scene.name} · ${missedS.length} escaped · ${state.suddenCleared} plate${state.suddenCleared === 1 ? '' : 's'} cleared · score ${state.score}</div>
+      <ul class="ov-list">${state.scene.diffs.map(d =>
+        `<li class="${state.found.has(d.id) ? '' : 'missed'}">${d.label}</li>`).join('')}</ul>
+      <div class="ov-btns">
+        <button class="big-btn" onclick="startSudden()">↻ Run it again</button>
+        <button class="big-btn ghost" onclick="showAlbum()">📖 Album</button>
+      </div>`, true);
+    return;
+  }
   const missed = state.scene.diffs.filter(d => !state.found.has(d.id));
   showOverlay(`
     <div class="ov-kicker">THE LANTERN WENT OUT</div>
@@ -251,6 +321,16 @@ function watchmanRank() {
   if (st >= 6) return 'Lantern Bearer';
   return 'Apprentice';
 }
+const BADGES = [
+  ['🌅', 'First Light', p => Object.keys(p.stars).length >= 1],
+  ['⭐', 'Perfect Eye', p => Object.values(p.stars).some(v => v >= 3)],
+  ['🏮', 'Lantern Bearer', p => totalStars() >= 6],
+  ['📖', 'Half the Album', p => Object.keys(p.stars).length >= 10],
+  ['🔭', 'Star Counter', p => totalStars() >= 20],
+  ['🦉', 'Owl Friend', p => (p.stars[5] || 0) >= 2],
+  ['👑', 'Senior Watchman', p => totalStars() >= 30],
+  ['🌕', 'Grand Watchman', p => totalStars() >= SCENES.length * 3],
+];
 function showAlbum() {
   state.playing = false;
   const cards = SCENES.map((sc, i) => {
@@ -266,11 +346,15 @@ function showAlbum() {
   showOverlay(`
     <div class="ov-kicker">THE NIGHT WATCHMAN'S ALBUM</div>
     <div class="ov-title">SECOND LOOK</div>
-    <div class="ov-sub">Sixteen plates, each painted twice — one copy lies. ${totalDiffs()} differences to find before the lantern dies.
+    <div class="ov-sub">Twenty plates, each painted twice — one copy lies. ${totalDiffs()} differences to find before the lantern dies.
       &nbsp;★ ${totalStars()} / ${SCENES.length * 3} · Rank: <b>${watchmanRank()}</b></div>
+    <div class="badge-row">${BADGES.map(([icon, name, test]) =>
+      `<span class="badge${test(progress) ? ' earned' : ''}" title="${name}">${icon} ${name}</span>`).join('')}</div>
     <div class="album-grid">${cards}</div>
     <div class="mode-row">
       <button class="mode-btn" onclick="startAttack()">⚡ Time Attack<small>all ${SCENES.length} plates · 75s each</small></button>
+      <button class="mode-btn" onclick="startSudden()">☠ Sudden Death<small>60s a plate · one wrong click ends it</small></button>
+      <button class="mode-btn" onclick="startDuo()">👥 Duo<small>two players, pass and play</small></button>
       <button class="mode-btn" onclick="startDaily()">🌙 Daily Plate<small>today's plate, same for everyone</small></button>
       <button class="mode-btn" onclick="startPlate(${Math.min(progress.unlocked - 1, SCENES.length - 1)},'zen')">🍵 Zen<small>no timer, just looking</small></button>
     </div>`);
@@ -294,6 +378,24 @@ function startDaily() {
   const now = new Date();
   const daySeed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate();
   startPlate(daySeed % SCENES.length, 'daily');
+}
+function shuffledPlates(seed) {
+  const order = SCENES.map((_, i) => i);
+  const rnd = seeded(seed);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return order;
+}
+function startSudden() {
+  const order = shuffledPlates(20261216);
+  state.attackQueue = order.slice(1); state.suddenCleared = 0; state.score = 0;
+  startPlate(order[0], 'sudden');
+  toast('☠ Sudden Death — one wrong click ends the watch', true);
+}
+function startDuo() {
+  state.duoScores = [0, 0]; state.duoTurn = 0; state.score = 0;
+  const next = state.scene ? (state.plate + 1) % SCENES.length : 4;
+  startPlate(next, 'duo');
+  toast('👥 Duo — Player 1 looks first; turns swap every click', true);
 }
 function togglePause(force) {
   if (!state.playing && !force) return;
@@ -332,7 +434,12 @@ function clickPanel(side, x, y) {
         state.streak++; state.bestStreak = Math.max(state.bestStreak, state.streak);
         const gained = 200 + state.streak * 25;
         state.score += gained; sfx.found();
-        toast(`✓ ${d.label}  (+${gained})`, true);
+        state.bursts.push({ x: p.x, y: p.y, start: performance.now() });
+        if (state.mode === 'duo') {
+          state.duoScores[state.duoTurn] += gained;
+          toast(`✓ Player ${state.duoTurn + 1}: ${d.label}  (+${gained})`, true);
+          state.duoTurn = 1 - state.duoTurn;
+        } else toast(`✓ ${d.label}  (+${gained})`, true);
         if (state.hintDiff === d) state.hintDiff = null;
         refreshHud(); drawPanels(performance.now());
         if (state.found.size >= state.scene.diffs.length) setTimeout(plateWon, 450);
@@ -342,13 +449,16 @@ function clickPanel(side, x, y) {
   }
   // wrong click: time penalty, streak broken, red cross
   state.wrong++; state.streak = 0;
+  if (state.mode === 'duo') { state.duoScores[state.duoTurn] = Math.max(0, state.duoScores[state.duoTurn] - 50); state.duoTurn = 1 - state.duoTurn; }
   if (state.mode !== 'zen') state.timeLeft = Math.max(0, state.timeLeft - 5);
   state.score = Math.max(0, state.score - 50);
   state.wrongMark = { side, x, y, until: performance.now() + 750 };
   const wrap = $(side === 'left' ? 'panel-left' : 'panel-right').parentElement;
   wrap.classList.remove('shake'); void wrap.offsetWidth; wrap.classList.add('shake');
-  sfx.wrong(); toast('✗ Nothing differs there — −5 seconds');
+  sfx.wrong();
+  toast(state.mode === 'sudden' ? '☠ A wrong click — sudden death!' : '✗ Nothing differs there — −5 seconds');
   refreshHud(); drawPanels(performance.now());
+  if (state.mode === 'sudden') { setTimeout(() => plateLost('wrong'), 500); return; }
   if (state.mode !== 'zen' && state.timeLeft <= 0) plateLost();
 }
 
@@ -399,7 +509,7 @@ function loop(now) {
 /* ---------------- deterministic screenshot staging ---------------- */
 function stageShot(name) {
   if (name === 'album') {
-    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1 }, unlocked: 13, best: {} };
+    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2, 12: 1, 13: 2, 14: 1 }, unlocked: 17, best: {} };
     state.plate = 4; state.scene = SCENES[4]; state.found = new Set(); state.foundOrder = [];
     state.score = 1250; state.timeLeft = 107; prerenderPlates(); refreshHud(); showAlbum();
     return;
@@ -431,6 +541,8 @@ function stageShot(name) {
   pre.forEach(d => { state.found.add(d.id); state.foundOrder.push(d); });
   state.score = 1250; state.streak = 3; state.bestStreak = 3;
   state.timeLeft = 107; state.hintsLeft = 3;
+  const bp = diffPoints(state.scene, pre[pre.length - 1])[0];
+  state.bursts = [{ x: bp.x, y: bp.y, start: performance.now() }];
   refreshHud(); drawPanels(performance.now());
 }
 
