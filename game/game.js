@@ -1,11 +1,12 @@
 // SECOND LOOK: The Night Watchman's Album — game logic.
-// Twenty-four plates, 212 differences in seven kinds, a numbered chalk marker
+// Twenty-eight plates, 255 differences in seven kinds, a numbered chalk marker
 // for every find. Modes: Album (progression, stars, badges, plate seals),
-// Time Attack, Sudden Death, Marathon, Duo pass-and-play, Daily Plate, Zen.
+// Time Attack, Sudden Death, Marathon, Boss Plate (plate XXVIII, no hints,
+// double score), Duo pass-and-play, Daily Plate, Zen.
 'use strict';
 
 const $ = id => document.getElementById(id);
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI', 'XXII', 'XXIII', 'XXIV'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI', 'XXII', 'XXIII', 'XXIV', 'XXV', 'XXVI', 'XXVII', 'XXVIII'];
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot'); // deterministic staging for screenshots
 
@@ -170,6 +171,9 @@ function refreshHud() {
   } else if (state.mode === 'sudden') {
     $('score-pill').textContent = 'SCORE ' + state.score;
     $('streak-pill').textContent = `☠ ${state.suddenCleared} cleared`;
+  } else if (state.mode === 'boss') {
+    $('score-pill').textContent = 'SCORE ' + state.score;
+    $('streak-pill').textContent = '👹 BOSS · ×2 score';
   } else if (state.mode === 'marathon') {
     $('score-pill').textContent = 'SCORE ' + state.score;
     $('streak-pill').textContent = `🏃 ${state.marathonCleared} cleared · +4s/find`;
@@ -180,7 +184,7 @@ function refreshHud() {
   $('pips').innerHTML = state.scene.diffs.map(d =>
     `<span class="pip${state.found.has(d.id) ? ' on' : ''}"></span>`).join('');
   $('progress-fill').style.width = (total ? Math.round(100 * found / total) : 0) + '%';
-  $('howto-depth').textContent = `${SCENES.length} plates · ${totalDiffs()} differences · 6 modes · ${BADGES.length} badges`;
+  $('howto-depth').textContent = `${SCENES.length} plates · ${totalDiffs()} differences · 7 modes · ${BADGES.length} badges`;
   $('hint-btn').textContent = `🔦 Hint · ${state.hintsLeft}`;
   $('hint-btn').disabled = state.hintsLeft <= 0 || !state.playing;
   $('lens-btn').classList.toggle('on', state.lens);
@@ -204,8 +208,9 @@ function startPlate(plate, mode) {
   state.plate = plate; state.scene = SCENES[plate];
   state.found = new Set(); state.foundOrder = [];
   state.streak = 0; state.bestStreak = 0; state.wrong = 0;
-  state.hintsLeft = 3; state.hintsUsed = 0;
+  state.hintsLeft = state.mode === 'boss' ? 0 : 3; state.hintsUsed = 0;
   state.timeLeft = state.mode === 'attack' ? 75 : state.mode === 'sudden' ? 60
+    : state.mode === 'boss' ? 120
     : state.mode === 'marathon' ? Math.max(30, state.timeLeft) : state.scene.time;
   state.bursts = [];
   state.playing = true; state.paused = false; state.over = false;
@@ -234,6 +239,25 @@ function plateWon() {
     saveProgress();
   }
   sfx.win(); refreshHud();
+  if (state.mode === 'boss') {
+    progress.stars[state.plate] = Math.max(progress.stars[state.plate] || 0, stars);
+    progress.unlocked = SCENES.length;
+    progress.best[state.plate] = Math.max(progress.best[state.plate] || 0, state.score);
+    saveProgress();
+    const accB = Math.round(100 * state.found.size / Math.max(1, state.found.size + state.wrong));
+    showOverlay(`<div class="ov-kicker">👹 BOSS PLATE CONQUERED</div>
+      <div class="ov-title">Dawn breaks over the album</div>
+      <div class="ov-stars">${'★'.repeat(stars)}<span class="dim">${'★'.repeat(3 - stars)}</span></div>
+      <div class="ov-sub">All fifteen lies caught with no lantern to help · ★ ${totalStars()} / ${SCENES.length * 3} · Rank: ${watchmanRank()}</div>
+      <div class="ov-stats"><div class="ov-stat"><b>${state.score}</b>double score</div>
+      <div class="ov-stat"><b>${fmtTime(state.elapsed)}</b>time</div>
+      <div class="ov-stat"><b>${accB}%</b>accuracy</div>
+      <div class="ov-stat"><b>×${state.bestStreak}</b>best streak</div></div>
+      <ul class="ov-list">${state.scene.diffs.map(d => `<li>${d.label}</li>`).join('')}</ul>
+      <div class="ov-btns"><button class="big-btn" onclick="startBoss()">↻ Face the boss again</button>
+      <button class="big-btn ghost" onclick="showAlbum()">📖 Album</button></div>`, true);
+    return;
+  }
   if (state.mode === 'duo') {
     const [a, b] = state.duoScores;
     const verdict = a === b ? 'A dead heat — the watchman declares a draw'
@@ -318,6 +342,20 @@ function plateWon() {
 
 function plateLost(reason) {
   state.playing = false; state.over = true; sfx.lose(); refreshHud();
+  if (state.mode === 'boss') {
+    const missedB = state.scene.diffs.filter(d => !state.found.has(d.id));
+    showOverlay(`
+      <div class="ov-kicker">👹 THE BOSS PLATE WINS</div>
+      <div class="ov-title">${missedB.length} lie${missedB.length === 1 ? '' : 's'} survived the dawn</div>
+      <div class="ov-sub">Plate ${ROMAN[state.plate]} · ${state.scene.name} · no hints, double score · ${state.score} points</div>
+      <ul class="ov-list">${state.scene.diffs.map(d =>
+        `<li class="${state.found.has(d.id) ? '' : 'missed'}">${d.label}</li>`).join('')}</ul>
+      <div class="ov-btns">
+        <button class="big-btn" onclick="startBoss()">↻ Face the boss again</button>
+        <button class="big-btn ghost" onclick="showAlbum()">📖 Album</button>
+      </div>`, true);
+    return;
+  }
   if (state.mode === 'sudden') {
     const missedS = state.scene.diffs.filter(d => !state.found.has(d.id));
     showOverlay(`
@@ -381,15 +419,19 @@ const BADGES = [
   ['🌅', 'First Light', p => Object.keys(p.stars).length >= 1],
   ['⭐', 'Perfect Eye', p => Object.values(p.stars).some(v => v >= 3)],
   ['🏮', 'Lantern Bearer', p => totalStars() >= 6],
-  ['📖', 'Half the Album', p => Object.keys(p.stars).length >= 10],
+  ['📖', 'Half the Album', p => Object.keys(p.stars).length >= 14],
   ['🔭', 'Star Counter', p => totalStars() >= 20],
   ['🦉', 'Owl Friend', p => (p.stars[5] || 0) >= 2],
-  ['👑', 'Senior Watchman', p => totalStars() >= 30],
+  ['👑', 'Senior Watchman', p => totalStars() >= 36],
   ['🌕', 'Grand Watchman', p => totalStars() >= SCENES.length * 3],
   ['🎡', 'Carnival Star', p => (p.stars[20] || 0) >= 2],
   ['🗺️', 'Cartographer', p => (p.stars[21] || 0) >= 1],
   ['🎪', 'Parade Marshal', p => (p.stars[23] || 0) >= 1],
-  ['💎', 'Diamond Eye', p => totalStars() >= 54],
+  ['💎', 'Diamond Eye', p => totalStars() >= 63],
+  ['✨', 'Firefly Keeper', p => (p.stars[24] || 0) >= 1],
+  ['⚓', 'Cove Captain', p => (p.stars[25] || 0) >= 1],
+  ['🦁', 'Menagerie Friend', p => (p.stars[26] || 0) >= 2],
+  ['🌅', 'Dawn Watchman', p => (p.stars[27] || 0) >= 1],
 ];
 function showAlbum() {
   state.playing = false;
@@ -406,7 +448,7 @@ function showAlbum() {
   showOverlay(`
     <div class="ov-kicker">THE NIGHT WATCHMAN'S ALBUM</div>
     <div class="ov-title">SECOND LOOK</div>
-    <div class="ov-sub">Twenty-four plates, each painted twice — one copy lies. ${totalDiffs()} differences to find before the lantern dies.</div>
+    <div class="ov-sub">Twenty-eight plates, each painted twice — one copy lies. ${totalDiffs()} differences to find before the lantern dies.</div>
     <div class="album-stats">
       <span>★ <b>${totalStars()} / ${SCENES.length * 3}</b> stars</span>
       <span>📖 <b>${Object.keys(progress.stars).length} / ${SCENES.length}</b> plates cleared</span>
@@ -415,6 +457,8 @@ function showAlbum() {
       <span>Rank: <b>${watchmanRank()}</b></span>
     </div>
     <div class="album-progress"><div style="width:${Math.round(100 * totalStars() / (SCENES.length * 3))}%"></div></div>
+    <div class="album-route" title="the watchman's route through the album">${SCENES.map((sc, i) =>
+      `<span class="route-dot${progress.stars[i] ? ' done' : ''}${i + 1 > progress.unlocked ? ' locked' : ''}${i === SCENES.length - 1 ? ' boss' : ''}" title="Plate ${ROMAN[i]} · ${sc.name}">${i === SCENES.length - 1 ? '👹' : ''}</span>`).join('')}</div>
     <div class="badge-row">${BADGES.map(([icon, name, test]) =>
       `<span class="badge${test(progress) ? ' earned' : ''}" title="${name}">${icon} ${name}</span>`).join('')}</div>
     <div class="album-grid">${cards}</div>
@@ -422,6 +466,7 @@ function showAlbum() {
       <button class="mode-btn" onclick="startAttack()">⚡ Time Attack<small>all ${SCENES.length} plates · 75s each</small></button>
       <button class="mode-btn" onclick="startSudden()">☠ Sudden Death<small>60s a plate · one wrong click ends it</small></button>
       <button class="mode-btn" onclick="startMarathon()">🏃 Marathon<small>all ${SCENES.length} plates · one shared lantern · +4s a find</small></button>
+      <button class="mode-btn boss-btn" onclick="startBoss()">👹 Boss Plate<small>plate XXVIII · 15 lies · no hints · ×2 score</small></button>
       <button class="mode-btn" onclick="startDuo()">👥 Duo<small>two players, pass and play</small></button>
       <button class="mode-btn" onclick="startDaily()">🌙 Daily Plate<small>today's plate, same for everyone</small></button>
       <button class="mode-btn" onclick="startPlate(${Math.min(progress.unlocked - 1, SCENES.length - 1)},'zen')">🍵 Zen<small>no timer, just looking</small></button>
@@ -466,6 +511,11 @@ function startMarathon() {
   startPlate(order[0], 'marathon');
   toast('🏃 Marathon — one lantern for the whole album: +4s a find, +20s a plate, −10s a mistake', true);
 }
+function startBoss() {
+  state.score = 0;
+  startPlate(SCENES.length - 1, 'boss');
+  toast('👹 Boss Plate — fifteen lies, 120 seconds, no hints, double score, −15s a mistake', true);
+}
 function startDuo() {
   state.duoScores = [0, 0]; state.duoTurn = 0; state.score = 0;
   const next = state.scene ? (state.plate + 1) % SCENES.length : 4;
@@ -507,7 +557,7 @@ function clickPanel(side, x, y) {
       if (Math.hypot(x - p.x, y - p.y) <= r) {
         state.found.add(d.id); state.foundOrder.push(d);
         state.streak++; state.bestStreak = Math.max(state.bestStreak, state.streak);
-        const gained = 200 + state.streak * 25;
+        const gained = (200 + state.streak * 25) * (state.mode === 'boss' ? 2 : 1);
         state.score += gained; sfx.found();
         state.bursts.push({ x: p.x, y: p.y, start: performance.now(), gained });
         if (state.mode === 'marathon') state.timeLeft += 4;
@@ -526,13 +576,14 @@ function clickPanel(side, x, y) {
   // wrong click: time penalty, streak broken, red cross
   state.wrong++; state.streak = 0;
   if (state.mode === 'duo') { state.duoScores[state.duoTurn] = Math.max(0, state.duoScores[state.duoTurn] - 50); state.duoTurn = 1 - state.duoTurn; }
-  if (state.mode !== 'zen') state.timeLeft = Math.max(0, state.timeLeft - (state.mode === 'marathon' ? 10 : 5));
+  if (state.mode !== 'zen') state.timeLeft = Math.max(0, state.timeLeft - (state.mode === 'boss' ? 15 : state.mode === 'marathon' ? 10 : 5));
   state.score = Math.max(0, state.score - 50);
   state.wrongMark = { side, x, y, until: performance.now() + 750 };
   const wrap = $(side === 'left' ? 'panel-left' : 'panel-right').parentElement;
   wrap.classList.remove('shake'); void wrap.offsetWidth; wrap.classList.add('shake');
   sfx.wrong();
   toast(state.mode === 'sudden' ? '☠ A wrong click — sudden death!'
+    : state.mode === 'boss' ? '✗ The boss shrugs — −15 seconds'
     : state.mode === 'marathon' ? '✗ Nothing differs there — −10 seconds'
     : '✗ Nothing differs there — −5 seconds');
   refreshHud(); drawPanels(performance.now());
@@ -587,13 +638,13 @@ function loop(now) {
 /* ---------------- deterministic screenshot staging ---------------- */
 function stageShot(name) {
   if (name === 'album') {
-    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2, 12: 1, 13: 2, 14: 1, 15: 2, 16: 2, 17: 1 }, unlocked: 21, best: {} };
+    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 4: 2, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2, 12: 1, 13: 2, 14: 1, 15: 2, 16: 2, 17: 1, 18: 2, 19: 2, 20: 2, 21: 1 }, unlocked: 25, best: {} };
     state.plate = 4; state.scene = SCENES[4]; state.found = new Set(); state.foundOrder = [];
     state.score = 1250; state.timeLeft = 107; prerenderPlates(); refreshHud(); showAlbum();
     return;
   }
   if (name === 'win') {
-    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2, 12: 1, 13: 2, 14: 1, 15: 2, 16: 2, 17: 1 }, unlocked: 21, best: {} };
+    progress = { stars: { 0: 3, 1: 3, 2: 2, 3: 3, 5: 2, 6: 1, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2, 12: 1, 13: 2, 14: 1, 15: 2, 16: 2, 17: 1, 18: 2, 19: 2, 20: 2, 21: 1 }, unlocked: 25, best: {} };
     startPlate(4, 'album');
     state.found = new Set(state.scene.diffs.map(d => d.id));
     state.foundOrder = state.scene.diffs.slice();
