@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SECOND LOOK — The Night Watchman's Album</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='14' r='9' fill='none' stroke='%23ffd678' stroke-width='4'/%3E%3Cline x1='21' y1='21' x2='29' y2='29' stroke='%23ffd678' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <header id="hud">
+    <div id="brand">
+      <div id="game-title">SECOND LOOK</div>
+      <div id="plate-label">Plate V · Night Market</div>
+    </div>
+    <div id="counter" class="pill-big">FOUND 0/9 · 9 REMAIN</div>
+    <div class="pill" id="timer-pill">⏱ 3:00</div>
+    <div class="pill" id="score-pill">SCORE 0</div>
+    <div class="pill" id="streak-pill">STREAK ×0</div>
+    <button class="hud-btn" id="hint-btn">🔦 Hint · 3</button>
+    <button class="hud-btn" id="lens-btn">🔍 Lens</button>
+    <button class="hud-btn" id="pause-btn">⏸</button>
+    <button class="hud-btn" id="album-btn">📖 Album</button>
+  </header>
+
+  <main id="panels">
+    <figure class="panel-wrap">
+      <figcaption class="panel-tag">◀ THE ORIGINAL</figcaption>
+      <canvas id="panel-left" width="600" height="470"></canvas>
+    </figure>
+    <div id="vs-badge">≠</div>
+    <figure class="panel-wrap">
+      <figcaption class="panel-tag">THE COPY ▶</figcaption>
+      <canvas id="panel-right" width="600" height="470"></canvas>
+    </figure>
+  </main>
+
+  <footer id="bottombar">
+    <div id="found-list"><span class="found-empty">Click a difference in either picture…</span></div>
+    <div id="howto">Click / tap a difference · wrong click −5s · <b>H</b> hint · <b>M</b> lens · <b>P</b> pause · <b>R</b> restart</div>
+  </footer>
+
+  <div id="toast"></div>
+
+  <section id="overlay" class="hidden">
+    <div id="overlay-card"></div>
+  </section>
+</div>
+<script src="render.js"></script>
+<script src="scenes.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
